@@ -24,6 +24,7 @@ from enum import Enum
 
 from pydantic import BaseModel, field_validator
 
+from selfprivacy_api.exceptions.abstract_exception import AbstractException
 from selfprivacy_api.utils.redis_pool import RedisPool
 from selfprivacy_api.utils.redis_model_storage import store_model_as_hash
 
@@ -302,6 +303,21 @@ class Jobs:
             if job.status == JobStatus.RUNNING:
                 return True
         return False
+
+
+def job_error_message(
+    error: Exception, *, include_type: bool = False
+) -> tuple[str, dict[str, typing.Any] | None]:
+    """Return a job message and its deferred formatting arguments, if any."""
+    if isinstance(error, AbstractException):
+        template = error.get_message_template()
+        if template is not None:
+            return template
+        # TODO: Remove this fallback once get_message_template() is mandatory
+        # for all AbstractException subclasses.
+        return error.get_error_message(), None
+
+    return (f"{type(error).__name__}: {error}" if include_type else str(error)), None
 
 
 def report_progress(

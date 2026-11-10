@@ -19,7 +19,7 @@ from selfprivacy_api.services.service import (
     StoppedService,
 )
 
-from selfprivacy_api.jobs import Jobs, JobStatus, Job
+from selfprivacy_api.jobs import Jobs, JobStatus, Job, job_error_message
 
 from selfprivacy_api.graphql.queries.providers import (
     BackupProvider as BackupProviderEnum,
@@ -33,6 +33,7 @@ from selfprivacy_api.graphql.common_types.backup import (
 
 from selfprivacy_api.models.backup.snapshot import Snapshot
 from selfprivacy_api.utils.block_devices import BlockDevices
+from selfprivacy_api.utils.localization import message_arg
 
 from selfprivacy_api.backup.providers.provider import AbstractBackupProvider
 from selfprivacy_api.backup.providers import get_provider
@@ -279,8 +280,11 @@ class Backups:
                 Backups._prune_auto_snaps(service)
             service.post_backup(job=job)
         except Exception as error:
-            Jobs.update(job, status=JobStatus.ERROR, error=str(error))
-            raise error
+            error_text, error_args = job_error_message(error)
+            Jobs.update(
+                job, status=JobStatus.ERROR, error=error_text, error_args=error_args
+            )
+            raise
 
         Jobs.update(job=job, status=JobStatus.FINISHED, result=_("Backup finished"))
         if reason in [BackupReason.AUTO, BackupReason.PRE_RESTORE]:
@@ -461,16 +465,22 @@ class Backups:
                 verify=False,
             )
         except Exception as error:
+            error_text, error_args = job_error_message(error)
+            status_args = {
+                "error": (
+                    message_arg(error_text, error_args)
+                    if error_args is not None
+                    else error_text
+                ),
+                "snapshot_id": failsafe_snapshot.id,
+            }
             Jobs.update(
                 job=job,
                 status=JobStatus.ERROR,
                 status_text=_(
                     "Restore failed with %(error)s, reverting to %(snapshot_id)s"
                 ),
-                status_text_args={
-                    "error": str(error),
-                    "snapshot_id": failsafe_snapshot.id,
-                },
+                status_text_args=status_args,
             )
             Backups._restore_service_from_snapshot(
                 service, failsafe_snapshot.id, verify=False
@@ -481,12 +491,9 @@ class Backups:
                 status_text=_(
                     "Restore failed with %(error)s, reverted to %(snapshot_id)s"
                 ),
-                status_text_args={
-                    "error": str(error),
-                    "snapshot_id": failsafe_snapshot.id,
-                },
+                status_text_args=status_args,
             )
-            raise error
+            raise
 
     @staticmethod
     @tracer.start_as_current_span("restore_snapshot")
@@ -532,8 +539,14 @@ class Backups:
                 )
 
         except Exception as error:
-            Jobs.update(job, status=JobStatus.ERROR, status_text=str(error))
-            raise error
+            error_text, error_args = job_error_message(error)
+            Jobs.update(
+                job,
+                status=JobStatus.ERROR,
+                status_text=error_text,
+                status_text_args=error_args,
+            )
+            raise
 
         Jobs.update(job, status=JobStatus.FINISHED)
 
