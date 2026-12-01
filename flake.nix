@@ -1,7 +1,7 @@
 {
   description = "SelfPrivacy API flake";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
   outputs =
     { self, nixpkgs, ... }:
@@ -45,21 +45,30 @@
         );
 
       overlays = [
-        (final: prev: {
+        (_: prev: {
           python312Packages = prev.python312Packages.overrideScope (
-            pythonFinal: pythonPrev: {
-              # flaky test
-              sse-starlette = pythonPrev.sse-starlette.overridePythonAttrs (old: {
-                dependencies = (old.dependencies or [ ]) ++ [ pythonFinal.starlette ];
-                doCheck = false;
-                doInstallCheck = false;
-              });
-              # remove if c59b05508fd90f47d74f53edef1216226201c3bf lands nixos-26.05
-              # https://github.com/NixOS/nixpkgs/issues/581049
+            pythonFinal: pythonPrev:
+            let
+              # SelfPrivacy uses FastAPI. Sanic tests are flaky.
+              withoutSanic = builtins.filter (
+                p:
+                !(builtins.elem (p.pname or null) [
+                  "sanic"
+                  "sanic-testing"
+                ])
+              );
+            in
+            {
               cross-web = pythonPrev.cross-web.overridePythonAttrs (old: {
+                nativeCheckInputs = withoutSanic old.nativeCheckInputs;
                 pytestFlags = (old.pytestFlags or [ ]) ++ [
-                  "-Wignore::DeprecationWarning"
+                  "-m"
+                  "not sanic"
                 ];
+              });
+              strawberry-graphql = pythonPrev.strawberry-graphql.overridePythonAttrs (old: {
+                # Starlette's TestClient got httpx via sanic-testing.
+                nativeCheckInputs = withoutSanic old.nativeCheckInputs ++ [ pythonFinal.httpx ];
               });
             }
           );
@@ -103,32 +112,20 @@
           default = pkgs.callPackage ./default.nix {
             pythonPackages = pkgs.python312Packages;
             src = self.packages.${system}.source;
-            rev = self.shortRev or self.dirtyShortRev or "dirty";
+            version = apiVersion;
           };
           pam-email-selfprivacy = pkgs.callPackage ./extra/pam_email_selfprivacy { };
           pytest-vm =
             let
               check = self.checks.${system}.default.extend {
                 modules = [
-                  ({ config, lib, ... }: {
-                    nodes.machine = {
-                      virtualisation.sharedDirectories.src = {
-                        source = "$API_SOURCES";
-                        target = vmtest-src-dir;
-                      };
-                      virtualisation.fileSystems.${vmtest-src-dir} = lib.mkForce {
-                        neededForBoot = true;
-                        device = "src";
-                        fsType = "9p";
-                        options = [
-                          "trans=virtio"
-                          "version=9p2000.L"
-                          "msize=${toString config.nodes.machine.virtualisation.msize}"
-                          "x-systemd.requires=modprobe@9pnet_virtio.service"
-                        ];
-                      };
+                  {
+                    nodes.machine.virtualisation.sharedDirectories.src = {
+                      source = ''"$API_SOURCES"'';
+                      target = vmtest-src-dir;
+                      writable = true;
                     };
-                  })
+                  }
                 ];
               };
             in
@@ -235,19 +232,21 @@
         system:
         let
           pkgs = pkgsFor system;
+          rustLlvm = pkgs.rustc.llvmPackages.llvm;
         in
         {
           default = pkgs.mkShell {
             name = "SP API dev shell";
-            LLVM_COV = "${pkgs.llvmPackages.llvm}/bin/llvm-cov";
-            LLVM_PROFDATA = "${pkgs.llvmPackages.llvm}/bin/llvm-profdata";
+            LLVM_COV = "${rustLlvm}/bin/llvm-cov";
+            LLVM_PROFDATA = "${rustLlvm}/bin/llvm-profdata";
             packages = with pkgs; [
+              (mkPythonEnv system)
               rustc
               rustfmt
               cargo
               clippy
               cargo-llvm-cov
-              llvmPackages.llvm
+              rustLlvm
               pam
               gettext # msginit, msgfmt
               nixpkgs-fmt
@@ -260,8 +259,6 @@
               self.packages.${system}.pytest-vm
               # FIXME consider loading this explicitly only after ArchLinux issue is solved
               self.checks.${system}.default.driverInteractive
-              # the target API application python environment
-              (mkPythonEnv system)
             ];
             shellHook = ''
               # envs set with export and as attributes are treated differently.
@@ -301,14 +298,14 @@
           };
           ci-rust = pkgs.mkShell {
             name = "SP API Rust CI shell";
-            LLVM_COV = "${pkgs.llvmPackages.llvm}/bin/llvm-cov";
-            LLVM_PROFDATA = "${pkgs.llvmPackages.llvm}/bin/llvm-profdata";
+            LLVM_COV = "${rustLlvm}/bin/llvm-cov";
+            LLVM_PROFDATA = "${rustLlvm}/bin/llvm-profdata";
             packages = with pkgs; [
               rustc
               cargo
               clippy
               cargo-llvm-cov
-              llvmPackages.llvm
+              rustLlvm
               pam
             ];
           };
@@ -376,7 +373,12 @@
           default = pkgs.testers.runNixOSTest {
             name = "default";
             nodes.machine =
-              { lib, pkgs, ... }:
+              {
+                config,
+                lib,
+                pkgs,
+                ...
+              }:
               {
                 # 2 additional disks (1024 MiB and 200 MiB) with empty ext4 FS
                 virtualisation.emptyDiskImages = [
@@ -395,14 +397,15 @@
                   fsType = "ext4";
                   noCheck = true;
                 };
-                virtualisation.fileSystems.${vmtest-src-dir} = {
-                  neededForBoot = true;
-                  fsType = "auto";
-                  device = "${self.packages.${system}.source}";
-                  options = [
-                    "bind"
-                  ];
-                };
+                # pytest-vm uses a shared directory instead of the packaged source.
+                virtualisation.fileSystems.${vmtest-src-dir} =
+                  lib.mkIf (!(config.virtualisation.sharedDirectories ? src))
+                    {
+                      neededForBoot = true;
+                      fsType = "auto";
+                      device = "${self.packages.${system}.source}";
+                      options = [ "bind" ];
+                    };
                 nix.settings = {
                   experimental-features = [
                     "nix-command"
@@ -411,7 +414,7 @@
                 };
                 boot.consoleLogLevel = lib.mkForce 3;
                 documentation.enable = false;
-                services.journald.extraConfig = lib.mkForce "";
+                services.journald.settings.Journal.ForwardToConsole = lib.mkForce false;
                 services.redis.package = pkgs.valkey;
                 services.redis.servers.sp-api = {
                   enable = true;
@@ -434,7 +437,7 @@
               pytest_args = os.environ.get("PYTEST_VM_ARGS", "-p no:cacheprovider -v")
               machine.succeed("cd ${vmtest-src-dir} && coverage run --data-file=/tmp/.coverage -m pytest " + pytest_args + " >&2")
               machine.succeed("cd ${vmtest-src-dir} && coverage xml --rcfile=${vmtest-src-dir}/.coveragerc --data-file=/tmp/.coverage -o /tmp/coverage.xml >&2")
-              machine.copy_from_vm("/tmp/coverage.xml", "coverage.xml")
+              machine.copy_from_machine("/tmp/coverage.xml", "coverage.xml")
               machine.succeed("cd ${vmtest-src-dir} && coverage report --data-file=/tmp/.coverage >&2")
             '';
           };

@@ -38,11 +38,9 @@ class User:
     display_name: Optional[str] = None
     email: Optional[str] = None
 
-    email_password_metadata: Optional[list[EmailPasswordMetadata]] = strawberry.field(
-        resolver=lambda root, info: get_email_credentials_metadata(
-            username=root.username
-        )  # root == self
-    )
+    @strawberry.field
+    def email_password_metadata(self) -> Optional[list[EmailPasswordMetadata]]:
+        return get_email_credentials_metadata(username=self.username)
 
 
 @strawberry.type

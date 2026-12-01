@@ -416,16 +416,14 @@ def test_services_configuration_skips_unsupported_items(
     mocker.patch.object(only_dummy_service, "get_configuration", return_value=config)
     response = authorized_client.post(
         "/graphql",
-        json={
-            "query": """{
+        json={"query": """{
                 services { allServices { id configuration {
                     fieldId type
                     ... on BoolConfigItem { boolValue: value }
                     ... on StringConfigItem { stringValue: value }
                     ... on EnumConfigItem { enumValue: value options }
                 } } }
-            }"""
-        },
+            }"""},
     )
     services = get_data(response)["services"]["allServices"]
     assert len(services) == 1

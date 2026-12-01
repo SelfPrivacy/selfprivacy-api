@@ -1,13 +1,12 @@
 {
   pythonPackages,
   src,
-  rev ? "local",
+  version,
 }:
 
 pythonPackages.buildPythonPackage {
-  pname = "selfprivacy-graphql-api";
-  version = rev;
-  inherit src;
+  pname = "selfprivacy-api";
+  inherit src version;
   pyproject = true;
   propagatedBuildInputs =
     with pythonPackages;
