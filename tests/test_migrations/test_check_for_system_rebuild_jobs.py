@@ -30,7 +30,7 @@ async def test_queued_job_starts_after_api_restart(jobs, mocker, operation):
     assert await migration.is_migration_needed() is False
     start.assert_not_awaited()
 
-    async def check_running(_unit):
+    def check_running(_unit):
         assert Jobs.get_job(str(job.uid)).status == JobStatus.RUNNING
 
     start.side_effect = check_running

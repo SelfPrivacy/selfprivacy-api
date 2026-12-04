@@ -8,13 +8,13 @@ import json
 import os
 import subprocess
 from os import listdir, makedirs, path
+from pathlib import Path
 from shutil import copyfile
 from typing import AsyncGenerator, List
 
 import httpx
 import pytest
 import pytest_asyncio
-from pathlib import Path
 from fastapi.testclient import TestClient
 
 import selfprivacy_api.services as services
@@ -366,12 +366,16 @@ def mock_system_rebuild_flow(
     invocation = None
     outcome = "success" if rebuild_status == ServiceStatus.INACTIVE else "exit-code"
 
-    async def start(unit):
+    def start(unit):
         nonlocal invocation
         assert unit == rebuild_unit_name
         invocation = uuid4().hex
 
-    mocker.patch("selfprivacy_api.jobs.upgrade_system.start_unit", start)
+    mocker.patch(
+        "selfprivacy_api.jobs.upgrade_system.start_unit",
+        new_callable=mocker.AsyncMock,
+        side_effect=start,
+    )
     mocker.patch(
         "selfprivacy_api.jobs.upgrade_system.unit_state",
         side_effect=lambda _: (invocation, outcome),

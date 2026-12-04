@@ -4,6 +4,7 @@ import asyncio
 import fcntl
 import gettext
 import logging
+import re
 from pathlib import Path
 from uuid import UUID
 
@@ -52,58 +53,70 @@ def uncertain(job):
     )
 
 
+def invocation_phase(unit, invocation_id):
+    current, phase = unit_state(unit)
+    if current == invocation_id:
+        return phase
+    try:
+        return (STATE_DIR / "results" / UUID(invocation_id).hex).read_text().strip()
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def finish_rebuild(job, unit, phase):
+    if phase is None:
+        uncertain(job)
+        return
+    if phase == "success":
+        if job.type_id in SYSTEM_JOBS:
+            Jobs.update(
+                job, JobStatus.FINISHED, status_text="", result=_("System rebuilt.")
+            )
+        return
+    Jobs.update(
+        job,
+        JobStatus.ERROR,
+        status_text="",
+        error=_("System rebuild failed in %(unit)s (%(reason)s)."),
+        error_args={"unit": unit, "reason": phase},
+    )
+
+
+def read_progress(reader, progress, unit):
+    if progress.incomplete:
+        return
+    try:
+        reader.process()
+        # Bound each drain so continuous output cannot delay the next state check.
+        for index, entry in enumerate(reader):
+            progress.feed(entry.get("MESSAGE"))
+            if index >= 4095:
+                break
+    except (OSError, ValueError):
+        logger.exception("Could not read rebuild activity for %s", unit)
+        progress.incomplete = True
+
+
+def display_size(value):
+    compact = ByteSize(value).human_readable()
+    return re.sub(r"(?<=\d)(?=[A-Z])", " ", compact)
+
+
 async def observe(job, unit, reader):
     progress = NixProgress()
     previous = None
     while True:
-        invocation, phase = unit_state(unit)
-        if invocation != job.rebuild_invocation:
-            try:
-                invocation_id = UUID(job.rebuild_invocation).hex
-                phase = (STATE_DIR / "results" / invocation_id).read_text().strip()
-            except (FileNotFoundError, ValueError):
-                uncertain(job)
-                return
+        phase = invocation_phase(unit, job.rebuild_invocation)
         if phase not in ("prepare", "rebuild"):
-            if phase == "success":
-                if job.type_id in SYSTEM_JOBS:
-                    Jobs.update(
-                        job,
-                        JobStatus.FINISHED,
-                        status_text="",
-                        result=_("System rebuilt."),
-                    )
-            else:
-                Jobs.update(
-                    job,
-                    JobStatus.ERROR,
-                    status_text="",
-                    error=_("System rebuild failed in %(unit)s (%(reason)s)."),
-                    error_args={"unit": unit, "reason": phase},
-                )
+            finish_rebuild(job, unit, phase)
             return
-        # Bound each drain so that terminal state and cancellation are checked
-        # even when the producer continuously fills the journal.
-        if not progress.incomplete:
-            try:
-                reader.process()
-                for index, entry in enumerate(reader):
-                    progress.feed(entry.get("MESSAGE"))
-                    if index >= 4095:
-                        break
-            except (OSError, ValueError):
-                logger.exception("Could not read rebuild activity for %s", unit)
-                progress.incomplete = True
+        read_progress(reader, progress, unit)
         percent, counters = progress.snapshot()
         message = (
             _("Updating flake inputs...") if phase == "prepare" else summary(counters)
         )
         status_args = {
-            key: (
-                ByteSize(value).human_readable(separator=" ")
-                if key in ("bytes", "bytes_total")
-                else value
-            )
+            key: (display_size(value) if key in ("bytes", "bytes_total") else value)
             for key, value in counters.items()
         }
         if (percent, status_args, message) != previous:
@@ -119,6 +132,45 @@ async def observe(job, unit, reader):
         await asyncio.sleep(0.5)
 
 
+async def acquire_rebuild_lock(job: Job, lock, resume: bool) -> Job | None:
+    while True:
+        current = Jobs.get_job(str(job.uid))
+        if current is None or current.status not in (
+            JobStatus.CREATED,
+            JobStatus.RUNNING,
+        ):
+            return None
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return current
+        except BlockingIOError:
+            if not resume:
+                Jobs.update(
+                    job,
+                    JobStatus.ERROR,
+                    error=_("A system rebuild is already running."),
+                )
+                return None
+            if not job.rebuild_invocation:
+                return None
+            await asyncio.sleep(0.5)
+
+
+async def start_rebuild(job, unit, current_status):
+    before, _phase = unit_state(unit)
+    if current_status == JobStatus.CREATED:
+        Jobs.update(job, JobStatus.RUNNING)
+    await start_unit(unit)
+    async with asyncio.timeout(START_TIMEOUT):
+        while True:
+            invocation, _phase = unit_state(unit)
+            if invocation and invocation != before:
+                job.rebuild_invocation = invocation
+                Jobs.update(job, JobStatus.RUNNING)
+                return
+            await asyncio.sleep(0.1)
+
+
 async def rebuild_system(job: Job, upgrade: bool = False, *, resume=False):
     unit = "sp-nixos-upgrade.service" if upgrade else "sp-nixos-rebuild.service"
     try:
@@ -128,45 +180,16 @@ async def rebuild_system(job: Job, upgrade: bool = False, *, resume=False):
         with (STATE_DIR / (unit + ".lock")).open(
             "a"
         ) as lock, journal.Reader() as reader:
-            while True:
-                current = Jobs.get_job(str(job.uid))
-                if current is None or current.status not in (
-                    JobStatus.CREATED,
-                    JobStatus.RUNNING,
-                ):
-                    return
-                try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if not resume:
-                        Jobs.update(
-                            job,
-                            JobStatus.ERROR,
-                            error=_("A system rebuild is already running."),
-                        )
-                        return
-                    if not job.rebuild_invocation:
-                        return
-                    await asyncio.sleep(0.5)
+            current = await acquire_rebuild_lock(job, lock, resume)
+            if current is None:
+                return
             if resume:
                 job = current
-            if resume and not job.rebuild_invocation:
-                uncertain(job)
-                return
-            if not resume:
-                before, _phase = unit_state(unit)
-                if current.status == JobStatus.CREATED:
-                    Jobs.update(job, JobStatus.RUNNING)
-                await start_unit(unit)
-                async with asyncio.timeout(START_TIMEOUT):
-                    while True:
-                        invocation, _phase = unit_state(unit)
-                        if invocation and invocation != before:
-                            break
-                        await asyncio.sleep(0.1)
-                job.rebuild_invocation = invocation
-                Jobs.update(job, JobStatus.RUNNING)
+                if not job.rebuild_invocation:
+                    uncertain(job)
+                    return
+            else:
+                await start_rebuild(job, unit, current.status)
             reader.add_match(_SYSTEMD_INVOCATION_ID=job.rebuild_invocation)
             reader.seek_head()
             async with asyncio.timeout(RUN_TIMEOUT):
