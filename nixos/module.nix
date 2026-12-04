@@ -269,7 +269,7 @@ in
             ExecStartPre = "${rebuildState} %n rebuild";
             ExecStopPost = "${rebuildState} %n result";
             ExecStart = ''
-              ${nixos-rebuild} switch --flake .#${config-id}
+              ${nixos-rebuild} switch --log-format internal-json --flake .#${config-id}
             '';
             KillMode = "mixed";
             SendSIGKILL = "no";
@@ -309,7 +309,7 @@ in
             ];
             ExecStopPost = "${rebuildState} %n result";
             ExecStart = ''
-              ${nixos-rebuild} switch --flake .#${config-id}
+              ${nixos-rebuild} switch --log-format internal-json --flake .#${config-id}
             '';
             KillMode = "mixed";
             SendSIGKILL = "no";

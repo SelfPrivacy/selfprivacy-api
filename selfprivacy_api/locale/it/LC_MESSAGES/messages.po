@@ -755,6 +755,21 @@ msgstr "Raccolta files da eliminare"
 msgid "Cleaning up unused packages"
 msgstr "Eliminazione dei pacchetti inutilizzati"
 
+#, python-format
+msgid "Builds: %(builds)s/%(builds_total)s. Downloaded: %(bytes)s/%(bytes_total)s."
+msgstr ""
+
+#, python-format
+msgid "Builds: %(builds)s/%(builds_total)s."
+msgstr ""
+
+#, python-format
+msgid "Downloaded: %(bytes)s/%(bytes_total)s."
+msgstr ""
+
+msgid "Rebuilding the system..."
+msgstr "Ricostruzione del sistema..."
+
 msgid "Could not confirm the system rebuild result."
 msgstr ""
 
@@ -765,8 +780,8 @@ msgstr "Sistema ricostruito."
 msgid "System rebuild failed in %(unit)s (%(reason)s)."
 msgstr "La ricostruzione del sistema non è andata a buon fine. Ultime righe del log:\n"
 
-msgid "Rebuilding the system..."
-msgstr "Ricostruzione del sistema..."
+msgid "Updating flake inputs..."
+msgstr ""
 
 msgid "A system rebuild is already running."
 msgstr ""

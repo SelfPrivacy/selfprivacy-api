@@ -669,6 +669,21 @@ msgstr ""
 msgid "Cleaning up unused packages"
 msgstr ""
 
+#, python-format
+msgid "Builds: %(builds)s/%(builds_total)s. Downloaded: %(bytes)s/%(bytes_total)s."
+msgstr ""
+
+#, python-format
+msgid "Builds: %(builds)s/%(builds_total)s."
+msgstr ""
+
+#, python-format
+msgid "Downloaded: %(bytes)s/%(bytes_total)s."
+msgstr ""
+
+msgid "Rebuilding the system..."
+msgstr ""
+
 msgid "Could not confirm the system rebuild result."
 msgstr ""
 
@@ -679,7 +694,7 @@ msgstr ""
 msgid "System rebuild failed in %(unit)s (%(reason)s)."
 msgstr ""
 
-msgid "Rebuilding the system..."
+msgid "Updating flake inputs..."
 msgstr ""
 
 msgid "A system rebuild is already running."

@@ -765,6 +765,21 @@ msgstr "Очистка системы"
 msgid "Cleaning up unused packages"
 msgstr "Очистка неиспользуемых пакетов"
 
+#, python-format
+msgid "Builds: %(builds)s/%(builds_total)s. Downloaded: %(bytes)s/%(bytes_total)s."
+msgstr "Собрано %(builds)s из %(builds_total)s. Загружено %(bytes)s из %(bytes_total)s."
+
+#, python-format
+msgid "Builds: %(builds)s/%(builds_total)s."
+msgstr "Собрано %(builds)s из %(builds_total)s."
+
+#, python-format
+msgid "Downloaded: %(bytes)s/%(bytes_total)s."
+msgstr "Загружено %(bytes)s из %(bytes_total)s."
+
+msgid "Rebuilding the system..."
+msgstr "Пересборка системы..."
+
 msgid "Could not confirm the system rebuild result."
 msgstr "Не удалось подтвердить результат пересборки системы."
 
@@ -775,8 +790,8 @@ msgstr "Система пересобрана."
 msgid "System rebuild failed in %(unit)s (%(reason)s)."
 msgstr "Сбой пересборки системы в %(unit)s (%(reason)s)."
 
-msgid "Rebuilding the system..."
-msgstr "Пересборка системы..."
+msgid "Updating flake inputs..."
+msgstr "Обновление источников flake..."
 
 msgid "A system rebuild is already running."
 msgstr "Уже идёт пересборка системы."

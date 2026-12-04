@@ -144,6 +144,7 @@ def set_auto_upgrade_settings(
 def add_rebuild_job() -> Job:
     return Jobs.add(
         type_id="system.nixos.rebuild",
+        progress=None,
         name=_("Rebuild system"),
         description=_(
             "Applying the new system configuration by building the new NixOS generation."
@@ -168,6 +169,7 @@ def upgrade_system() -> Job:
     """Upgrade the system"""
     job = Jobs.add(
         type_id="system.nixos.upgrade",
+        progress=None,
         name=_("Upgrade system"),
         description=_("Upgrading the system to the latest version."),
         status=JobStatus.CREATED,

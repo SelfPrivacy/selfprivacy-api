@@ -112,7 +112,7 @@ class Jobs:
         description_args: typing.Optional[dict] = None,
         status: JobStatus = JobStatus.CREATED,
         status_text: str = "",
-        progress: int = 0,
+        progress: int | None = 0,
     ) -> Job:
         """
         Add a job to the jobs list.

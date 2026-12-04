@@ -7,9 +7,11 @@ import logging
 from pathlib import Path
 from uuid import UUID
 
+from pydantic import ByteSize
 from systemd import journal
 
 from selfprivacy_api.jobs import Job, Jobs, JobStatus
+from selfprivacy_api.jobs.nix_progress import NixProgress
 from selfprivacy_api.utils.huey import huey, huey_async_helper
 from selfprivacy_api.utils.systemd import start_unit
 
@@ -29,6 +31,18 @@ def unit_state(unit):
         return None, None
 
 
+def summary(counters):
+    if "builds" in counters and "bytes" in counters:
+        return _(
+            "Builds: %(builds)s/%(builds_total)s. Downloaded: %(bytes)s/%(bytes_total)s."
+        )
+    if "builds" in counters:
+        return _("Builds: %(builds)s/%(builds_total)s.")
+    if "bytes" in counters:
+        return _("Downloaded: %(bytes)s/%(bytes_total)s.")
+    return _("Rebuilding the system...")
+
+
 def uncertain(job):
     Jobs.update(
         job,
@@ -39,6 +53,7 @@ def uncertain(job):
 
 
 async def observe(job, unit, reader):
+    progress = NixProgress()
     previous = None
     while True:
         invocation, phase = unit_state(unit)
@@ -67,16 +82,40 @@ async def observe(job, unit, reader):
                     error_args={"unit": unit, "reason": phase},
                 )
             return
-        message = previous or _("Rebuilding the system...")
-        reader.process()
-        for index, entry in enumerate(reader):
-            if isinstance(entry.get("MESSAGE"), str):
-                message = entry["MESSAGE"]
-            if index >= 4095:
-                break
-        if message != previous:
-            Jobs.update(job, JobStatus.RUNNING, status_text=message)
-            previous = message
+        # Bound each drain so that terminal state and cancellation are checked
+        # even when the producer continuously fills the journal.
+        if not progress.incomplete:
+            try:
+                reader.process()
+                for index, entry in enumerate(reader):
+                    progress.feed(entry.get("MESSAGE"))
+                    if index >= 4095:
+                        break
+            except (OSError, ValueError):
+                logger.exception("Could not read rebuild activity for %s", unit)
+                progress.incomplete = True
+        percent, counters = progress.snapshot()
+        message = (
+            _("Updating flake inputs...") if phase == "prepare" else summary(counters)
+        )
+        status_args = {
+            key: (
+                ByteSize(value).human_readable(separator=" ")
+                if key in ("bytes", "bytes_total")
+                else value
+            )
+            for key, value in counters.items()
+        }
+        if (percent, status_args, message) != previous:
+            args = {"progress": percent} if job.type_id in SYSTEM_JOBS else {}
+            Jobs.update(
+                job,
+                JobStatus.RUNNING,
+                status_text=message,
+                status_text_args=status_args,
+                **args,
+            )
+            previous = percent, status_args, message
         await asyncio.sleep(0.5)
 
 
