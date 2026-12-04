@@ -765,26 +765,25 @@ msgstr "Очистка системы"
 msgid "Cleaning up unused packages"
 msgstr "Очистка неиспользуемых пакетов"
 
-msgid "Starting the system rebuild..."
-msgstr "Запуск пересборки системы..."
-
-#, fuzzy, python-format
-msgid ""
-"System rebuild timed out. Last log lines:\n"
-"%(logs)s"
-msgstr "Время пересборки системы истекло. Последние строки лога:\n"
-
-msgid "Rebuilding the system..."
-msgstr "Пересборка системы..."
+msgid "Could not confirm the system rebuild result."
+msgstr "Не удалось подтвердить результат пересборки системы."
 
 msgid "System rebuilt."
 msgstr "Система пересобрана."
 
-#, fuzzy, python-format
-msgid ""
-"System rebuild failed. Last log lines:\n"
-"%(logs)s"
-msgstr "Сбой пересборки системы. Последние строки лога:\n"
+#, python-format
+msgid "System rebuild failed in %(unit)s (%(reason)s)."
+msgstr "Сбой пересборки системы в %(unit)s (%(reason)s)."
+
+msgid "Rebuilding the system..."
+msgstr "Пересборка системы..."
+
+msgid "A system rebuild is already running."
+msgstr "Уже идёт пересборка системы."
+
+#, python-format
+msgid "System rebuild timed out waiting for %(unit)s."
+msgstr "Истекло время ожидания %(unit)s при пересборке системы."
 
 msgid "No description found!"
 msgstr "Описание не найдено!"
@@ -884,6 +883,9 @@ msgstr "Выполнение дошло до недостижимого учас
 
 msgid "Kanidm access issue"
 msgstr "Проблема доступа к Kanidm"
+
+#~ msgid "Starting the system rebuild..."
+#~ msgstr "Запуск пересборки системы..."
 
 #~ msgid "Kanidm is not responding to requests. Connection error."
 #~ msgstr "Kanidm не отвечает на запросы. Ошибка подключения."

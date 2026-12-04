@@ -1,9 +1,10 @@
-import gettext
+import asyncio
 
+from selfprivacy_api.jobs import Jobs, JobStatus
+from selfprivacy_api.jobs.upgrade_system import SYSTEM_JOBS, rebuild_system
 from selfprivacy_api.migrations.migration import Migration
-from selfprivacy_api.jobs import JobStatus, Jobs
 
-_ = gettext.gettext
+_observers: set[asyncio.Task] = set()
 
 
 class CheckForSystemRebuildJobs(Migration):
@@ -16,37 +17,24 @@ class CheckForSystemRebuildJobs(Migration):
         return "Check if there are unfinished system rebuild jobs and finish them"
 
     async def is_migration_needed(self) -> bool:
-        # Check if there are any unfinished system rebuild jobs
-        for job in Jobs.get_jobs():
-            if (
-                job.type_id
-                in [
-                    "system.nixos.rebuild",
-                    "system.nixos.upgrade",
-                ]
-            ) and job.status in [
-                JobStatus.CREATED,
-                JobStatus.RUNNING,
-            ]:
-                return True
-        return False
+        return any(self._unfinished(job) for job in Jobs.get_jobs())
+
+    @staticmethod
+    def _unfinished(job):
+        return job.type_id in SYSTEM_JOBS and job.status in (
+            JobStatus.CREATED,
+            JobStatus.RUNNING,
+        )
 
     async def migrate(self) -> None:
-        # As the API is restarted, we assume that the jobs are finished
         for job in Jobs.get_jobs():
-            if (
-                job.type_id
-                in [
-                    "system.nixos.rebuild",
-                    "system.nixos.upgrade",
-                ]
-            ) and job.status in [
-                JobStatus.CREATED,
-                JobStatus.RUNNING,
-            ]:
-                Jobs.update(
-                    job=job,
-                    status=JobStatus.FINISHED,
-                    result=_("System rebuilt."),
-                    progress=100,
+            if self._unfinished(job):
+                recovery = rebuild_system(
+                    job, job.type_id == "system.nixos.upgrade", resume=True
                 )
+                if job.rebuild_invocation is None:
+                    await recovery
+                else:
+                    observer = asyncio.create_task(recovery)
+                    _observers.add(observer)
+                    observer.add_done_callback(_observers.discard)

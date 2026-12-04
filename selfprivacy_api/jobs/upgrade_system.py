@@ -1,158 +1,147 @@
-"""
-A task to start the system upgrade or rebuild by starting a systemd unit.
-After starting, track the status of the systemd unit and update the Job
-status accordingly.
-"""
+"""Start and observe the systemd invocation that applies a NixOS generation."""
 
 import asyncio
+import fcntl
 import gettext
+import logging
+from pathlib import Path
+from uuid import UUID
 
 from systemd import journal
 
 from selfprivacy_api.jobs import Job, Jobs, JobStatus
 from selfprivacy_api.utils.huey import huey, huey_async_helper
-from selfprivacy_api.utils.systemd import (
-    ServiceStatus,
-    get_last_log_lines,
-    get_service_status,
-    start_unit,
-    wait_for_unit_state,
-)
+from selfprivacy_api.utils.systemd import start_unit
 
 _ = gettext.gettext
-
 START_TIMEOUT = 60 * 5
 RUN_TIMEOUT = 60 * 60
+STATE_DIR = Path("/run/sp-rebuild-state")
+logger = logging.getLogger(__name__)
+SYSTEM_JOBS = {"system.nixos.rebuild", "system.nixos.upgrade"}
 
 
-async def report_active_rebuild_log(job: Job, unit_name: str):
-    loop = asyncio.get_event_loop()
-    j = journal.Reader()
-
-    j.add_match(_SYSTEMD_UNIT=unit_name)
-    j.seek_tail()
-    j.get_previous()
-
-    log_queue = asyncio.Queue()
-
-    async def callback():
-        if j.process() != journal.APPEND:
-            return
-        for entry in j:
-            await log_queue.put(entry)
-
-    loop.add_reader(j, lambda: asyncio.ensure_future(callback()))
-
+def unit_state(unit):
     try:
-        while True:
-            log_entry = await log_queue.get()
-            Jobs.update(
-                job=job,
-                status=JobStatus.RUNNING,
-                status_text=log_entry["MESSAGE"],
-            )
-    except (asyncio.CancelledError, GeneratorExit):
-        pass
-    finally:
-        loop.remove_reader(j)
-        j.close()
+        invocation, phase = (STATE_DIR / unit).read_text().split()
+        return UUID(invocation).hex, phase
+    except FileNotFoundError:
+        return None, None
 
 
-async def rebuild_system(job: Job, upgrade: bool = False):
-    """
-    Broken out to allow calling it synchronously.
-    We cannot just block until task is done because it will require a second worker
-    Which we do not have
-    """
+def uncertain(job):
+    Jobs.update(
+        job,
+        JobStatus.ERROR,
+        error=_("Could not confirm the system rebuild result."),
+        **({"progress": None} if job.type_id in SYSTEM_JOBS else {}),
+    )
 
-    unit_name = "sp-nixos-upgrade.service" if upgrade else "sp-nixos-rebuild.service"
-    try:
-        await start_unit(unit_name)
-        Jobs.update(
-            job=job,
-            status=JobStatus.RUNNING,
-            status_text=_("Starting the system rebuild..."),
-        )
-        # Wait for the systemd unit to start
-        try:
-            async with asyncio.timeout(START_TIMEOUT):
-                await wait_for_unit_state(unit_name, [ServiceStatus.ACTIVE])
-        except asyncio.TimeoutError:
-            log_lines = get_last_log_lines(unit_name, 10)
-            Jobs.update(
-                job=job,
-                status=JobStatus.ERROR,
-                error=_("System rebuild timed out. Last log lines:\n%(logs)s"),
-                error_args={"logs": "\n".join(log_lines)},
-            )
+
+async def observe(job, unit, reader):
+    previous = None
+    while True:
+        invocation, phase = unit_state(unit)
+        if invocation != job.rebuild_invocation:
+            try:
+                invocation_id = UUID(job.rebuild_invocation).hex
+                phase = (STATE_DIR / "results" / invocation_id).read_text().strip()
+            except (FileNotFoundError, ValueError):
+                uncertain(job)
+                return
+        if phase not in ("prepare", "rebuild"):
+            if phase == "success":
+                if job.type_id in SYSTEM_JOBS:
+                    Jobs.update(
+                        job,
+                        JobStatus.FINISHED,
+                        status_text="",
+                        result=_("System rebuilt."),
+                    )
+            else:
+                Jobs.update(
+                    job,
+                    JobStatus.ERROR,
+                    status_text="",
+                    error=_("System rebuild failed in %(unit)s (%(reason)s)."),
+                    error_args={"unit": unit, "reason": phase},
+                )
             return
-        Jobs.update(
-            job=job,
-            status=JobStatus.RUNNING,
-            status_text=_("Rebuilding the system..."),
-        )
-        # Wait for the systemd unit to finish
-        try:
-            log_task = asyncio.create_task(report_active_rebuild_log(job, unit_name))
+        message = previous or _("Rebuilding the system...")
+        reader.process()
+        for index, entry in enumerate(reader):
+            if isinstance(entry.get("MESSAGE"), str):
+                message = entry["MESSAGE"]
+            if index >= 4095:
+                break
+        if message != previous:
+            Jobs.update(job, JobStatus.RUNNING, status_text=message)
+            previous = message
+        await asyncio.sleep(0.5)
 
+
+async def rebuild_system(job: Job, upgrade: bool = False, *, resume=False):
+    unit = "sp-nixos-upgrade.service" if upgrade else "sp-nixos-rebuild.service"
+    try:
+        # Invocation filtering permits replay from the beginning even for a
+        # worker that attached after the first Nix activities were emitted.
+        STATE_DIR.mkdir(exist_ok=True)
+        with (STATE_DIR / (unit + ".lock")).open(
+            "a"
+        ) as lock, journal.Reader() as reader:
+            while True:
+                current = Jobs.get_job(str(job.uid))
+                if current is None or current.status not in (
+                    JobStatus.CREATED,
+                    JobStatus.RUNNING,
+                ):
+                    return
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if not resume:
+                        Jobs.update(
+                            job,
+                            JobStatus.ERROR,
+                            error=_("A system rebuild is already running."),
+                        )
+                        return
+                    if not job.rebuild_invocation:
+                        return
+                    await asyncio.sleep(0.5)
+            if resume:
+                job = current
+            if resume and not job.rebuild_invocation:
+                uncertain(job)
+                return
+            if not resume:
+                before, _phase = unit_state(unit)
+                await start_unit(unit)
+                async with asyncio.timeout(START_TIMEOUT):
+                    while True:
+                        invocation, _phase = unit_state(unit)
+                        if invocation and invocation != before:
+                            break
+                        await asyncio.sleep(0.1)
+                job.rebuild_invocation = invocation
+                Jobs.update(job, JobStatus.RUNNING)
+            reader.add_match(_SYSTEMD_INVOCATION_ID=job.rebuild_invocation)
+            reader.seek_head()
             async with asyncio.timeout(RUN_TIMEOUT):
-                await wait_for_unit_state(
-                    unit_name,
-                    [
-                        ServiceStatus.FAILED,
-                        ServiceStatus.INACTIVE,
-                    ],
-                )
-
-            log_task.cancel()
-            try:
-                await log_task
-            except asyncio.CancelledError:
-                pass
-
-            status = await get_service_status(unit_name)
-
-            if status == ServiceStatus.INACTIVE:
-                Jobs.update(
-                    job=job,
-                    status=JobStatus.FINISHED,
-                    result=_("System rebuilt."),
-                    progress=100,
-                )
-            if status == ServiceStatus.FAILED:
-                log_lines = get_last_log_lines(unit_name, 10)
-                Jobs.update(
-                    job=job,
-                    status=JobStatus.ERROR,
-                    error=_("System rebuild failed. Last log lines:\n%(logs)s"),
-                    error_args={"logs": "\n".join(log_lines)},
-                )
-
-        except asyncio.TimeoutError:
-            log_task.cancel()
-            try:
-                await log_task
-            except asyncio.CancelledError:
-                pass
-
-            log_lines = get_last_log_lines(unit_name, 10)
-            Jobs.update(
-                job=job,
-                status=JobStatus.ERROR,
-                error=_("System rebuild timed out. Last log lines:\n%(logs)s"),
-                error_args={"logs": "\n".join(log_lines)},
-            )
-            return
-
-    except Exception as e:
+                await observe(job, unit, reader)
+    except TimeoutError:
         Jobs.update(
-            job=job,
-            status=JobStatus.ERROR,
-            status_text=str(e),
+            job,
+            JobStatus.ERROR,
+            error=_("System rebuild timed out waiting for %(unit)s."),
+            error_args={"unit": unit},
         )
+    except Exception:
+        logger.exception("Could not observe %s for job %s", unit, job.uid)
+        uncertain(job)
 
 
 @huey.task()
 def rebuild_system_task(job: Job, upgrade: bool = False):
-    """Rebuild the system"""
     huey_async_helper.run_async(rebuild_system(job, upgrade))

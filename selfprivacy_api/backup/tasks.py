@@ -236,4 +236,12 @@ async def do_full_restore(job: Job) -> None:
     # Adding a separate job to not confuse the user with jumping progress bar
     rebuild_job = add_rebuild_job()
     await rebuild_system(rebuild_job)
+    if rebuild_job.status == JobStatus.ERROR:
+        Jobs.update(
+            job,
+            JobStatus.ERROR,
+            error=rebuild_job.error,
+            error_args=rebuild_job.error_args,
+        )
+        return
     Jobs.update(job, JobStatus.FINISHED)

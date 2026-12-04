@@ -27,6 +27,24 @@ let
     '';
   };
 
+  rebuildState = pkgs.writeShellScript "sp-rebuild-state" ''
+    set -eu
+    dir=/run/sp-rebuild-state
+    mkdir -p "$dir"
+    phase=$2
+    if [ "$phase" = result ]; then
+      phase=''${SERVICE_RESULT:-unknown}
+      if [ "$phase" = success ] && { [ "''${EXIT_CODE:-}" != exited ] || [ "''${EXIT_STATUS:-}" != 0 ]; }; then
+        phase=interrupted
+      fi
+      mkdir -p "$dir/results"
+      printf '%s\n' "$phase" > "$dir/results/$INVOCATION_ID.tmp"
+      mv "$dir/results/$INVOCATION_ID.tmp" "$dir/results/$INVOCATION_ID"
+    fi
+    printf '%s %s\n' "$INVOCATION_ID" "$phase" > "$dir/$1.tmp"
+    mv "$dir/$1.tmp" "$dir/$1"
+  '';
+
   sp = config.selfprivacy;
   domain = sp.domain;
   unix-user = "selfprivacy-api";
@@ -105,7 +123,10 @@ in
     };
 
     systemd = {
-      tmpfiles.rules = [ "d /run/selfprivacy-api 0700 root root -" ];
+      tmpfiles.rules = [
+        "d /run/selfprivacy-api 0700 root root -"
+        "d /run/sp-rebuild-state/results 0755 root root 10d"
+      ];
       services = {
         selfprivacy-api = {
           description = "API Server used to control system from the mobile application";
@@ -245,6 +266,8 @@ in
           serviceConfig = {
             User = "root";
             WorkingDirectory = "/etc/nixos";
+            ExecStartPre = "${rebuildState} %n rebuild";
+            ExecStopPost = "${rebuildState} %n result";
             ExecStart = ''
               ${nixos-rebuild} switch --flake .#${config-id}
             '';
@@ -279,9 +302,12 @@ in
             User = "root";
             WorkingDirectory = "/etc/nixos";
             # TODO get URL from systemd template parameter?
-            ExecStartPre = ''
-              ${nix} flake update
-            '';
+            ExecStartPre = [
+              "${rebuildState} %n prepare"
+              "${nix} flake update"
+              "${rebuildState} %n rebuild"
+            ];
+            ExecStopPost = "${rebuildState} %n result";
             ExecStart = ''
               ${nixos-rebuild} switch --flake .#${config-id}
             '';

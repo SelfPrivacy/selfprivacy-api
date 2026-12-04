@@ -94,7 +94,7 @@ def test_graphql_system_rebuild(authorized_client, mocker, action):
 
 
 @pytest.mark.parametrize("action", ["rebuild", "upgrade"])
-def test_graphql_system_rebuild_failed(authorized_client, mocker, fp, action):
+def test_graphql_system_rebuild_failed(authorized_client, mocker, action):
     """Test system rebuild"""
     query = (
         API_REBUILD_SYSTEM_MUTATION
@@ -103,10 +103,6 @@ def test_graphql_system_rebuild_failed(authorized_client, mocker, fp, action):
     )
     unit_name = (
         API_REBUILD_SYSTEM_UNIT if action == "rebuild" else API_UPGRADE_SYSTEM_UNIT
-    )
-
-    fp.register(
-        ["journalctl", "-u", unit_name, "-n", "10", "-o", "cat"], stdout="Some error"
     )
 
     mock_system_rebuild_flow(mocker, unit_name, ServiceStatus.FAILED)
@@ -126,9 +122,9 @@ def test_graphql_system_rebuild_failed(authorized_client, mocker, fp, action):
     assert Jobs.get_job(job_id).status == JobStatus.ERROR
     assert Jobs.get_job(job_id).type_id == f"system.nixos.{action}"
     assert (
-        Jobs.get_job(job_id).error == "System rebuild failed. Last log lines:\n%(logs)s"
+        Jobs.get_job(job_id).error == "System rebuild failed in %(unit)s (%(reason)s)."
     )
-    assert Jobs.get_job(job_id).error_args == {"logs": "Some error"}
+    assert Jobs.get_job(job_id).error_args == {"unit": unit_name, "reason": "exit-code"}
 
 
 API_ROLLBACK_SYSTEM_MUTATION = """

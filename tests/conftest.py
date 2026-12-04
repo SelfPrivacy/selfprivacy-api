@@ -361,49 +361,21 @@ def mock_system_rebuild_flow(
     mocker, rebuild_unit_name, rebuild_status=ServiceStatus.INACTIVE
 ):
     assert rebuild_status in [ServiceStatus.INACTIVE, ServiceStatus.FAILED]
-    state_queue = asyncio.Queue()
+    from uuid import uuid4
 
-    async def simulate_rebuild():
-        await state_queue.put("ACTIVATING")
-        await state_queue.put("ACTIVE")
-        await state_queue.put(rebuild_status.value)
+    invocation = None
+    outcome = "success" if rebuild_status == ServiceStatus.INACTIVE else "exit-code"
 
-    class TestSystemdManagerInterface:
-        async def start_unit(self, name: str, method: str) -> str:
-            assert name == rebuild_unit_name
-            assert method == "replace"
-            asyncio.create_task(simulate_rebuild())
-            return ""
-
-    class TestUnitProxy:
-        _active_state = "INACTIVE"
-
-        @property
-        async def active_state(self):
-            return self._active_state
-
-        @property
-        async def properties_changed(self):
-            try:
-                while True:
-                    state = await state_queue.get()
-                    self._active_state = state
-                    yield None
-            except Exception:
-                pass
-
-    test_unit_proxy = TestUnitProxy()
-
-    async def get_unit_proxy(unit: str):
+    async def start(unit):
+        nonlocal invocation
         assert unit == rebuild_unit_name
-        return test_unit_proxy
+        invocation = uuid4().hex
 
-    manager_instance = TestSystemdManagerInterface()
-
+    mocker.patch("selfprivacy_api.jobs.upgrade_system.start_unit", start)
     mocker.patch(
-        "selfprivacy_api.utils.systemd.systemd_proxy", lambda: manager_instance
+        "selfprivacy_api.jobs.upgrade_system.unit_state",
+        side_effect=lambda _: (invocation, outcome),
     )
-    mocker.patch("selfprivacy_api.utils.systemd.get_unit_proxy", get_unit_proxy)
 
 
 # My best-effort attempt at making tests involving rebuild friendlier

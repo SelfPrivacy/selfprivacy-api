@@ -755,26 +755,25 @@ msgstr "Raccolta files da eliminare"
 msgid "Cleaning up unused packages"
 msgstr "Eliminazione dei pacchetti inutilizzati"
 
-msgid "Starting the system rebuild..."
-msgstr "Avvio della ricostruzione del sistema..."
-
-#, fuzzy, python-format
-msgid ""
-"System rebuild timed out. Last log lines:\n"
-"%(logs)s"
-msgstr "Timeout durante il ripristino del sistema. Ultime righe del log:\n"
-
-msgid "Rebuilding the system..."
-msgstr "Ricostruzione del sistema..."
+msgid "Could not confirm the system rebuild result."
+msgstr ""
 
 msgid "System rebuilt."
 msgstr "Sistema ricostruito."
 
 #, fuzzy, python-format
-msgid ""
-"System rebuild failed. Last log lines:\n"
-"%(logs)s"
+msgid "System rebuild failed in %(unit)s (%(reason)s)."
 msgstr "La ricostruzione del sistema non è andata a buon fine. Ultime righe del log:\n"
+
+msgid "Rebuilding the system..."
+msgstr "Ricostruzione del sistema..."
+
+msgid "A system rebuild is already running."
+msgstr ""
+
+#, fuzzy, python-format
+msgid "System rebuild timed out waiting for %(unit)s."
+msgstr "Timeout durante il ripristino del sistema. Ultime righe del log:\n"
 
 msgid "No description found!"
 msgstr "Nessuna descrizione trovata!"
@@ -876,6 +875,9 @@ msgstr ""
 
 msgid "Kanidm access issue"
 msgstr "Problema di accesso a Kanidm"
+
+#~ msgid "Starting the system rebuild..."
+#~ msgstr "Avvio della ricostruzione del sistema..."
 
 #~ msgid "Kanidm is not responding to requests. Connection error."
 #~ msgstr "Kanidm non risponde alle richieste. Errore di connessione."

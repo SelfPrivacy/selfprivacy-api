@@ -553,6 +553,8 @@ class Service(ABC):
                 status_text=_("Move complete, rebuilding..."),
             )
             await rebuild_system(job, upgrade=False)
+            if job.status == JobStatus.ERROR:
+                return job
 
             Jobs.update(
                 job=job,

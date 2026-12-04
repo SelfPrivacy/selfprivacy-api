@@ -669,25 +669,24 @@ msgstr ""
 msgid "Cleaning up unused packages"
 msgstr ""
 
-msgid "Starting the system rebuild..."
-msgstr ""
-
-#, python-format
-msgid ""
-"System rebuild timed out. Last log lines:\n"
-"%(logs)s"
-msgstr ""
-
-msgid "Rebuilding the system..."
+msgid "Could not confirm the system rebuild result."
 msgstr ""
 
 msgid "System rebuilt."
 msgstr ""
 
 #, python-format
-msgid ""
-"System rebuild failed. Last log lines:\n"
-"%(logs)s"
+msgid "System rebuild failed in %(unit)s (%(reason)s)."
+msgstr ""
+
+msgid "Rebuilding the system..."
+msgstr ""
+
+msgid "A system rebuild is already running."
+msgstr ""
+
+#, python-format
+msgid "System rebuild timed out waiting for %(unit)s."
 msgstr ""
 
 msgid "No description found!"
