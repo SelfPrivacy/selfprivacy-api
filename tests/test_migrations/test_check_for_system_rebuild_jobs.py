@@ -1,16 +1,45 @@
 # pylint: disable=redefined-outer-name
 # pylint: disable=unused-argument
 
-from selfprivacy_api.jobs import JobStatus, Jobs
+from uuid import uuid4
+
+import pytest
+
+from selfprivacy_api.jobs import Jobs, JobStatus
+from selfprivacy_api.jobs.upgrade_system import rebuild_system
 from selfprivacy_api.migrations.check_for_system_rebuild_jobs import (
     CheckForSystemRebuildJobs,
 )
 
 
-async def test_finishes_unfinished_system_jobs(jobs):
-    created_rebuild = jobs.add(
-        type_id="system.nixos.rebuild", name="Rebuild", description=""
+@pytest.mark.parametrize("operation", ["rebuild", "upgrade"])
+async def test_queued_job_starts_after_api_restart(jobs, mocker, operation):
+    job = jobs.add(operation, f"system.nixos.{operation}", "", progress=None)
+    invocation = uuid4().hex
+    start = mocker.patch(
+        "selfprivacy_api.jobs.upgrade_system.start_unit", new_callable=mocker.AsyncMock
     )
+    mocker.patch(
+        "selfprivacy_api.jobs.upgrade_system.unit_state",
+        side_effect=[(None, None), (invocation, "rebuild"), (invocation, "success")],
+    )
+
+    migration = CheckForSystemRebuildJobs()
+    await migration.migrate()
+    assert Jobs.get_job(str(job.uid)) == job
+    assert await migration.is_migration_needed() is False
+    start.assert_not_awaited()
+
+    async def check_running(_unit):
+        assert Jobs.get_job(str(job.uid)).status == JobStatus.RUNNING
+
+    start.side_effect = check_running
+    await rebuild_system(job, upgrade=operation == "upgrade")
+    start.assert_awaited_once_with(f"sp-nixos-{operation}.service")
+    assert Jobs.get_job(str(job.uid)).status == JobStatus.FINISHED
+
+
+async def test_finishes_unfinished_system_jobs(jobs):
     running_upgrade = jobs.add(
         type_id="system.nixos.upgrade",
         name="Upgrade",
@@ -35,12 +64,11 @@ async def test_finishes_unfinished_system_jobs(jobs):
 
     await migration.migrate()
 
-    for job in [created_rebuild, running_upgrade]:
-        updated = Jobs.get_job(str(job.uid))
-        assert updated is not None
-        assert updated.status == JobStatus.ERROR
-        assert updated.result is None
-        assert updated.progress is None
+    updated = Jobs.get_job(str(running_upgrade.uid))
+    assert updated is not None
+    assert updated.status == JobStatus.ERROR
+    assert updated.result is None
+    assert updated.progress is None
 
     untouched_backup = Jobs.get_job(str(running_backup.uid))
     assert untouched_backup is not None
@@ -76,7 +104,6 @@ async def test_not_needed_when_system_jobs_finished(jobs):
 
 async def test_resume_matching_invocation(jobs, mocker):
     import asyncio
-    from uuid import uuid4
 
     invocation = uuid4().hex
     job = jobs.add("Rebuild", "system.nixos.rebuild", "", progress=57)
@@ -99,7 +126,6 @@ async def test_resume_matching_invocation(jobs, mocker):
 
 async def test_recover_result_after_later_invocation(jobs, mocker, tmp_path):
     import asyncio
-    from uuid import uuid4
 
     invocation = uuid4().hex
     job = jobs.add("Rebuild", "system.nixos.rebuild", "", progress=99)

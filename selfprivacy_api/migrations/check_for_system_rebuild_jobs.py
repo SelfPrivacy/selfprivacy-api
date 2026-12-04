@@ -17,18 +17,15 @@ class CheckForSystemRebuildJobs(Migration):
         return "Check if there are unfinished system rebuild jobs and finish them"
 
     async def is_migration_needed(self) -> bool:
-        return any(self._unfinished(job) for job in Jobs.get_jobs())
+        return any(self._needs_recovery(job) for job in Jobs.get_jobs())
 
     @staticmethod
-    def _unfinished(job):
-        return job.type_id in SYSTEM_JOBS and job.status in (
-            JobStatus.CREATED,
-            JobStatus.RUNNING,
-        )
+    def _needs_recovery(job):
+        return job.type_id in SYSTEM_JOBS and job.status == JobStatus.RUNNING
 
     async def migrate(self) -> None:
         for job in Jobs.get_jobs():
-            if self._unfinished(job):
+            if self._needs_recovery(job):
                 recovery = rebuild_system(
                     job, job.type_id == "system.nixos.upgrade", resume=True
                 )

@@ -156,6 +156,8 @@ async def rebuild_system(job: Job, upgrade: bool = False, *, resume=False):
                 return
             if not resume:
                 before, _phase = unit_state(unit)
+                if current.status == JobStatus.CREATED:
+                    Jobs.update(job, JobStatus.RUNNING)
                 await start_unit(unit)
                 async with asyncio.timeout(START_TIMEOUT):
                     while True:
