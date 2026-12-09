@@ -594,6 +594,9 @@ msgstr "При переносе сервиса на шаге «%(status_text)s»
 msgid "Volume not found"
 msgstr "Том не найден"
 
+msgid "Could not resize volume"
+msgstr ""
+
 msgid "Volume resize started"
 msgstr "Изменение размера тома запущено"
 

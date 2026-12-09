@@ -585,6 +585,9 @@ msgstr "Durante il trasferimento dei dati, nel passaggio '%(status_text)s', si Ã
 msgid "Volume not found"
 msgstr "Volume non trovato"
 
+msgid "Could not resize volume"
+msgstr ""
+
 msgid "Volume resize started"
 msgstr "Ridimensionamento del volume avviato"
 

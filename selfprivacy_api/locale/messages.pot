@@ -500,6 +500,9 @@ msgstr ""
 msgid "Volume not found"
 msgstr ""
 
+msgid "Could not resize volume"
+msgstr ""
+
 msgid "Volume resize started"
 msgstr ""
 

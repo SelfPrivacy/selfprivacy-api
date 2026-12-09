@@ -137,6 +137,7 @@ in
               }
             );
           path = [
+            pkgs.btrfs-progs
             "/var/"
             "/var/dkim/"
             pkgs.coreutils
