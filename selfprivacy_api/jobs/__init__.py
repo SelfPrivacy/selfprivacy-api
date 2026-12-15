@@ -34,10 +34,6 @@ STATUS_LOGS_PREFIX = "jobs_logs:status:"
 PROGRESS_LOGS_PREFIX = "jobs_logs:progress:"
 
 
-class _Unset(Enum):
-    VALUE = 0
-
-
 class JobStatus(str, Enum):
     """
     Status of a job.
@@ -216,7 +212,7 @@ class Jobs:
         status: JobStatus,
         status_text: typing.Optional[str] = None,
         status_text_args: typing.Optional[dict] = None,
-        progress: int | None | _Unset = _Unset.VALUE,
+        progress: int | None | typing.Literal["auto"] = "auto",
         name: typing.Optional[str] = None,
         name_args: typing.Optional[dict] = None,
         description: typing.Optional[str] = None,
@@ -239,11 +235,9 @@ class Jobs:
             job.status_text = status_text
             job.status_text_args = status_text_args
 
-        # if it is finished it is 100
-        # unless user says otherwise
-        if status == JobStatus.FINISHED and progress is _Unset.VALUE:
-            progress = 100
-        if not isinstance(progress, _Unset) and job.progress != progress:
+        if progress == "auto":
+            progress = 100 if status == JobStatus.FINISHED else job.progress
+        if job.progress != progress:
             job.progress = progress
             if progress is not None:
                 Jobs.log_progress_update(job, progress)

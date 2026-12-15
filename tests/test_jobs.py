@@ -13,6 +13,17 @@ def test_add_reset(jobs_with_one_job):
     assert jobs_with_one_job.get_jobs() == []
 
 
+def test_auto_progress_preserves_value_until_explicit_reset(jobs_with_one_job):
+    job = jobs_with_one_job.get_jobs()[0]
+    Jobs.update(job, JobStatus.RUNNING, progress=57)
+    Jobs.update(job, JobStatus.RUNNING, progress="auto")
+    assert job.progress == 57
+    Jobs.update(job, JobStatus.RUNNING, progress=None)
+    assert job.progress is None
+    Jobs.update(job, JobStatus.FINISHED, progress="auto")
+    assert job.progress == 100
+
+
 def test_minimal_update(jobs_with_one_job):
     jobs = jobs_with_one_job
     test_job = jobs_with_one_job.get_jobs()[0]
