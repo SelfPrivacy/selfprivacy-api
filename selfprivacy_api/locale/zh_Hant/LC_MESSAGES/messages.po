@@ -694,6 +694,9 @@ msgstr ""
 msgid "System rebuild failed in %(unit)s (%(reason)s)."
 msgstr ""
 
+msgid "Activating the new system configuration..."
+msgstr ""
+
 msgid "Updating flake inputs..."
 msgstr ""
 

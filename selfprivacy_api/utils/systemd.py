@@ -1,16 +1,18 @@
 """Generic service status fetcher using systemctl"""
 
 import asyncio
-import subprocess
 import logging
+import subprocess
 from typing import List
 
 from sdbus import (
     DbusInterfaceCommonAsync,
+    SdBusBaseError,
     dbus_method_async,
     dbus_property_async,
 )
 from sdbus.exceptions import SdBusUnmappedMessageError
+
 from selfprivacy_api.models.services import ServiceStatus
 from selfprivacy_api.utils import lazy_var
 from selfprivacy_api.utils.dbus import DbusConnection
@@ -32,6 +34,10 @@ class SystemdUnitInterface(
 class SystemdManagerInterface(
     DbusInterfaceCommonAsync, interface_name="org.freedesktop.systemd1.Manager"
 ):
+    @dbus_method_async(input_signature="s", result_signature="a(sus)")
+    async def get_unit_processes(self, name: str) -> list[tuple[str, int, str]]:
+        raise NotImplementedError
+
     @dbus_method_async(input_signature="", result_signature="")
     async def reboot(self):
         raise NotImplementedError
@@ -145,6 +151,14 @@ async def wait_for_unit_state(unit: str, states: List[ServiceStatus]):
         current_state = ServiceStatus.from_systemd_status(await unit_proxy.active_state)
         if current_state in states:
             return
+
+
+async def get_unit_processes(unit: str) -> list[tuple[str, int, str]]:
+    try:
+        return await systemd_proxy().get_unit_processes(unit)
+    except (SdBusBaseError, OSError):
+        logger.debug("Could not read processes for %s", unit, exc_info=True)
+        return []
 
 
 async def start_unit(unit: str):

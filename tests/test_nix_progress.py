@@ -1,13 +1,14 @@
 import json
 
 import pytest
+from sdbus.exceptions import SdBusUnmappedMessageError
 
 from selfprivacy_api.graphql.subscriptions.jobs import job_updates
 from selfprivacy_api.jobs import JobStatus
 from selfprivacy_api.jobs.nix_progress import NixProgress
 from selfprivacy_api.jobs.upgrade_system import observe
 from tests.test_graphql.test_jobs import api_jobs
-from tests.test_jobs import jobs
+from tests.test_jobs import jobs  # noqa: F401  fixture
 
 
 def test_revised_totals_and_terminal_cap():
@@ -35,9 +36,16 @@ def test_revised_totals_and_terminal_cap():
     ("result", "status", "percent"),
     [("success", JobStatus.FINISHED, 100), ("exit-code", JobStatus.ERROR, 99)],
 )
-async def test_worker_progress(jobs, mocker, result, status, percent):
+async def test_worker_progress(jobs, mocker, result, status, percent):  # noqa: F811
     job = jobs.add("Rebuild", "system.nixos.rebuild", "", progress=None)
     job.rebuild_invocation = "test-run"
+    proxy = mocker.patch("selfprivacy_api.utils.systemd.systemd_proxy")
+    proxy.return_value.get_unit_processes = mocker.AsyncMock(
+        side_effect=[
+            SdBusUnmappedMessageError("Unit not available"),
+            [("/system.slice/example", 41, "systemd-run --unit=unrelated")],
+        ]
+    )
     reader = mocker.MagicMock()
     reader.__iter__.side_effect = [
         iter(
@@ -86,8 +94,65 @@ async def test_worker_progress(jobs, mocker, result, status, percent):
     assert (saved.status, saved.progress) == (status, percent)
 
 
+@pytest.mark.parametrize(
+    ("operation", "result", "status", "percent"),
+    [
+        ("rebuild", "success", JobStatus.FINISHED, 100),
+        ("upgrade", "exit-code", JobStatus.ERROR, None),
+    ],
+)
+async def test_activation_progress(
+    jobs,  # noqa: F811
+    mocker,
+    operation,
+    result,
+    status,
+    percent,
+):
+    unit = f"sp-nixos-{operation}.service"
+    job = jobs.add(operation, f"system.nixos.{operation}", "", progress=99)
+    job.rebuild_invocation = "test-run"
+    jobs.update(job, JobStatus.RUNNING)
+    mocker.patch(
+        "selfprivacy_api.jobs.upgrade_system.unit_state",
+        side_effect=[("test-run", phase) for phase in ("rebuild", "rebuild", result)],
+    )
+    proxy = mocker.patch("selfprivacy_api.utils.systemd.systemd_proxy")
+    processes = mocker.AsyncMock(
+        return_value=[
+            (
+                f"/system.slice/{unit}",
+                42,
+                (
+                    "/run/current-system/sw/bin/systemd-run --pipe "
+                    "--unit=nixos-rebuild-switch-to-configuration "
+                    "/nix/store/example/bin/switch-to-configuration switch"
+                ),
+            )
+        ]
+    )
+    proxy.return_value.get_unit_processes = processes
+    reader = mocker.MagicMock()
+    updates = []
+
+    async def record(_delay):
+        saved = jobs.get_job(str(job.uid))
+        updates.append((saved.status, saved.progress, saved.status_text))
+
+    mocker.patch("selfprivacy_api.jobs.upgrade_system.asyncio.sleep", record)
+    await observe(job, unit, reader)
+    activation = (JobStatus.RUNNING, None, "Activating the new system configuration...")
+    assert updates == [activation, activation]
+    processes.assert_awaited_once_with(unit)
+    reader.process.assert_not_called()
+    saved = jobs.get_job(str(job.uid))
+    assert (saved.status, saved.progress) == (status, percent)
+
+
 async def test_job_progress_through_query_and_subscription(
-    authorized_client, jobs, mocker
+    authorized_client,
+    jobs,  # noqa: F811
+    mocker,
 ):
     async def notifications():
         while True:

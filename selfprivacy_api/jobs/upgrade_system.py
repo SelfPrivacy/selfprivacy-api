@@ -14,7 +14,7 @@ from systemd import journal
 from selfprivacy_api.jobs import Job, Jobs, JobStatus
 from selfprivacy_api.jobs.nix_progress import NixProgress
 from selfprivacy_api.utils.huey import huey, huey_async_helper
-from selfprivacy_api.utils.systemd import start_unit
+from selfprivacy_api.utils.systemd import get_unit_processes, start_unit
 
 _ = gettext.gettext
 START_TIMEOUT = 60 * 5
@@ -102,19 +102,35 @@ def display_size(value):
     return re.sub(r"(?<=\d)(?=[A-Z])", " ", compact)
 
 
+async def activation_started(unit: str) -> bool:
+    return any(
+        Path(cmdline.partition(" ")[0]).name == "systemd-run"
+        and "--unit=nixos-rebuild-switch-to-configuration" in cmdline.split()
+        for _, _, cmdline in await get_unit_processes(unit)
+    )
+
+
 async def observe(job, unit, reader):
     progress = NixProgress()
     previous = None
+    activating = False
     while True:
         phase = invocation_phase(unit, job.rebuild_invocation)
         if phase not in ("prepare", "rebuild"):
             finish_rebuild(job, unit, phase)
             return
-        read_progress(reader, progress, unit)
-        percent, counters = progress.snapshot()
-        message = (
-            _("Updating flake inputs...") if phase == "prepare" else summary(counters)
-        )
+        if phase == "rebuild" and (activating or await activation_started(unit)):
+            activating = True
+            percent, counters = None, {}
+            message = _("Activating the new system configuration...")
+        else:
+            read_progress(reader, progress, unit)
+            percent, counters = progress.snapshot()
+            message = (
+                _("Updating flake inputs...")
+                if phase == "prepare"
+                else summary(counters)
+            )
         status_args = {
             key: (display_size(value) if key in ("bytes", "bytes_total") else value)
             for key, value in counters.items()
@@ -177,9 +193,10 @@ async def rebuild_system(job: Job, upgrade: bool = False, *, resume=False):
         # Invocation filtering permits replay from the beginning even for a
         # worker that attached after the first Nix activities were emitted.
         STATE_DIR.mkdir(exist_ok=True)
-        with (STATE_DIR / (unit + ".lock")).open(
-            "a"
-        ) as lock, journal.Reader() as reader:
+        with (
+            (STATE_DIR / (unit + ".lock")).open("a") as lock,
+            journal.Reader() as reader,
+        ):
             current = await acquire_rebuild_lock(job, lock, resume)
             if current is None:
                 return

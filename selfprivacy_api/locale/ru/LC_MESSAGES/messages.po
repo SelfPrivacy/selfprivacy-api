@@ -790,6 +790,9 @@ msgstr "Система пересобрана."
 msgid "System rebuild failed in %(unit)s (%(reason)s)."
 msgstr "Сбой пересборки системы в %(unit)s (%(reason)s)."
 
+msgid "Activating the new system configuration..."
+msgstr "Активация новой конфигурации системы..."
+
 msgid "Updating flake inputs..."
 msgstr "Обновление источников flake..."
 

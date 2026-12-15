@@ -780,6 +780,9 @@ msgstr "Sistema ricostruito."
 msgid "System rebuild failed in %(unit)s (%(reason)s)."
 msgstr "La ricostruzione del sistema non è andata a buon fine. Ultime righe del log:\n"
 
+msgid "Activating the new system configuration..."
+msgstr ""
+
 msgid "Updating flake inputs..."
 msgstr ""
 

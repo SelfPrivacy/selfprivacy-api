@@ -102,7 +102,8 @@ async def test_not_needed_when_system_jobs_finished(jobs):
     assert await CheckForSystemRebuildJobs().is_migration_needed() is False
 
 
-async def test_resume_matching_invocation(jobs, mocker):
+@pytest.mark.parametrize("activating", [False, True])
+async def test_resume_matching_invocation(jobs, mocker, activating):
     import asyncio
 
     invocation = uuid4().hex
@@ -113,10 +114,26 @@ async def test_resume_matching_invocation(jobs, mocker):
         "selfprivacy_api.jobs.upgrade_system.start_unit", new_callable=mocker.AsyncMock
     )
     mocker.patch(
+        "selfprivacy_api.jobs.upgrade_system.activation_started",
+        return_value=activating,
+    )
+    state = mocker.patch(
         "selfprivacy_api.jobs.upgrade_system.unit_state",
-        side_effect=[(invocation, "rebuild"), (invocation, "success")],
+        return_value=(invocation, "rebuild"),
     )
     await CheckForSystemRebuildJobs().migrate()
+    async with asyncio.timeout(5):
+        while Jobs.get_job(str(job.uid)).progress == 57:
+            await asyncio.sleep(0.05)
+    resumed = Jobs.get_job(str(job.uid))
+    assert resumed.status == JobStatus.RUNNING
+    assert resumed.progress is None
+    assert resumed.status_text == (
+        "Activating the new system configuration..."
+        if activating
+        else "Rebuilding the system..."
+    )
+    state.return_value = (invocation, "success")
     async with asyncio.timeout(5):
         while Jobs.get_job(str(job.uid)).status == JobStatus.RUNNING:
             await asyncio.sleep(0.05)
