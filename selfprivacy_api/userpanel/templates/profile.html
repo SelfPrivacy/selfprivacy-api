@@ -24,9 +24,8 @@
         {% for service in services %}
             <a href="{{ service.url }}" class="p-4 border rounded-lg shadow-sm hover:shadow-md transition-shadow flex items-center" aria-label="{{ service.name }}" rel="noopener noreferrer" target="_blank">
                 <div class="flex items-center space-x-4">
-                    <div class="w-12 h-12 icon-container" aria-hidden="true">
-                        {{ service.icon|safe }}
-                    </div>
+                    <div class="w-12 h-12 shrink-0 icon-container" aria-hidden="true"
+                         style="--icon: url('data:image/svg+xml;base64,{{ service.icon }}')"></div>
                     <div>
                         <h2 class="text-lg font-semibold">{{ service.name }}</h2>
                         <p class="text-sm text-gray-600">{{ service.description }}</p>

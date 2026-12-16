@@ -112,11 +112,8 @@ html {
 	opacity: 1;
 }
 
-.icon-container svg {
-	width: calc(var(--spacing) * 12);
-	height: calc(var(--spacing) * 12);
-}
-
-.icon-container svg path {
-	fill: hsl(var(--primary) / 1);
+.icon-container {
+	background-color: hsl(var(--primary) / 1);
+	-webkit-mask: var(--icon) center / contain no-repeat;
+	mask: var(--icon) center / contain no-repeat;
 }

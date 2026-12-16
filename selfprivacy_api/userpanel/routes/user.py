@@ -17,7 +17,6 @@ from selfprivacy_api.repositories.users.kanidm_user_repository import (
     KanidmUserRepository,
 )
 from selfprivacy_api.utils import get_domain
-from selfprivacy_api.utils.icons import sanitize_svg
 from selfprivacy_api.models.email_password_metadata import EmailPasswordData
 from selfprivacy_api.actions.email_passwords import (
     delete_email_password_hash,
@@ -71,7 +70,7 @@ async def get_profile(
                     "name": service.get_display_name(),
                     "url": service.get_url(),
                     "description": service.get_description(),
-                    "icon": sanitize_svg(service.get_svg_icon(raw=True)),
+                    "icon": service.get_svg_icon(),
                 }
             )
 

@@ -20,5 +20,14 @@ def format_datetime(
     return value.strftime(format)
 
 
-templates = Jinja2Templates(directory=os.path.dirname(__file__))
+class UserPanelTemplates(Jinja2Templates):
+    def TemplateResponse(self, *args, **kwargs):
+        response = super().TemplateResponse(*args, **kwargs)
+        response.headers["Content-Security-Policy"] = (
+            "script-src 'none'; img-src 'self' data:; object-src 'none'; base-uri 'none'"
+        )
+        return response
+
+
+templates = UserPanelTemplates(directory=os.path.dirname(__file__))
 templates.env.filters["format_datetime"] = format_datetime

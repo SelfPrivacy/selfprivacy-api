@@ -39,7 +39,6 @@ pythonPackages.buildPythonPackage {
         qrcode
         pypng
         python-multipart
-        bleach
         argon2-cffi
         diceware
         grpcio
